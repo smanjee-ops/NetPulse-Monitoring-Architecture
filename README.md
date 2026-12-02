@@ -15,6 +15,8 @@ uvicorn app.main:app --reload
 
 On Windows, activate with `.venv\Scripts\activate` instead. Select the `.venv` interpreter in VS Code. Open http://127.0.0.1:8000/docs for Swagger UI or http://127.0.0.1:8000/openapi.json for the generated contract.
 
+Device and alert data are held in memory and reset whenever the application process restarts. The probe endpoint is a deterministic asynchronous simulation; it does not contact devices or change their saved status.
+
 ## Swagger walkthrough
 
 Restart the server for a clean state. In `POST /devices`, select **Try it out**, enter the following and execute; expect HTTP 201:
@@ -31,6 +33,8 @@ Restart the server for a clean state. In `POST /devices`, select **Try it out**,
 
 In `PATCH /devices/{device_id}/status`, enter `RTR-101` and submit `{"status": "offline"}`. Expect HTTP 200 and an offline device. Run `GET /alerts` to see one alert. Repeat the same PATCH and GET; the alert count remains one. Registering `RTR-101` again returns HTTP 409. If it already exists, restart or use `RTR-102`.
 
+Register a router and a switch to try `GET /devices/summary`; it reports device and status counts plus sorted unique device types. `GET /devices/{device_id}/probe` returns a simulated reachability response for a registered device without changing status or alerts. Run `python -m examples.async_probe_demo` from the project root to compare sequential and concurrent simulated waits.
+
 ## Tests
 
 With the virtual environment activated, run `python -m pytest -q` from the project root. Service tests create a new repository per test.
@@ -38,9 +42,9 @@ With the virtual environment activated, run `python -m pytest -q` from the proje
 ## Architecture
 
 - Models validate request data and define response schemas; IPv4 addresses are checked with Python's `ipaddress` module.
-- Routes expose HTTP endpoints and translate service errors into HTTP responses.
+- Routes expose HTTP endpoints; application-level exception handlers translate domain errors into HTTP responses.
 - The service enforces duplicate and missing-device rules and detects online-to-offline transitions.
-- The repository owns the instance-level device dictionary and alert list, returning copies to callers.
+- The repository owns the instance-level device dictionary and alert list, returning copies to callers and implementing the `DeviceRepository` protocol.
 - The event function creates a UTC-stamped offline alert and saves it through the repository.
 
 FastAPI generates `/openapi.json` from the routes, response declarations, and Pydantic models; Swagger UI uses that contract. All layers run in one application process, so NetPulse is one deployable modular monolith. A future database-backed repository implementing the same methods could replace the in-memory repository without changing the service's business rules; its wiring and type annotations can then be updated to a shared repository interface.

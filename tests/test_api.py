@@ -54,9 +54,51 @@ def test_invalid_device_returns_422(
 
 def test_openapi_contract_and_fresh_application(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
-    assert sum(len(operations) for operations in schema["paths"].values()) == 6
+    assert sum(len(operations) for operations in schema["paths"].values()) == 8
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}/status"]["patch"]["responses"]
+    assert "/devices/summary" in schema["paths"]
+    assert "/devices/{device_id}/probe" in schema["paths"]
     assert client.get("/docs").status_code == 200
     assert TestClient(create_app()).get("/alerts").json() == []
+
+
+def test_summary_and_probe_do_not_mutate_device_or_alerts(
+    client: TestClient, device: dict[str, str]
+) -> None:
+    assert client.get("/devices/summary").json() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+    client.post("/devices", json=device)
+    client.post(
+        "/devices",
+        json={
+            "device_id": "SW-102",
+            "name": "Floor Switch",
+            "device_type": "switch",
+            "ip_address": "192.168.10.2",
+            "status": "online",
+        },
+    )
+    summary = client.get("/devices/summary").json()
+    assert summary == {
+        "total_devices": 2,
+        "online_count": 2,
+        "offline_count": 0,
+        "device_types": ["router", "switch"],
+    }
+    client.patch("/devices/RTR-101/status", json={"status": "offline"})
+    probe = client.get("/devices/RTR-101/probe")
+    assert probe.status_code == 200
+    assert probe.json() == {
+        "device_id": "RTR-101",
+        "reachable": True,
+        "simulated": True,
+    }
+    assert client.get("/devices/RTR-101").json()["status"] == "offline"
+    assert len(client.get("/alerts").json()) == 1
+    assert client.get("/devices/missing/probe").status_code == 404
