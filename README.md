@@ -2,9 +2,31 @@
 
 A small FastAPI network-monitoring architecture exercise. It does not probe devices or persist data; devices and alerts are cleared when the application process restarts.
 
+## Project Progress
+
+### Day 1: Core device API
+
+- Set up the FastAPI application with a layered structure for routes, services, repositories, models, and events.
+- Added device registration, listing, and lookup, with validation for device fields and IPv4 addresses.
+- Added status updates and offline alerts. An alert is created only when a device changes from online to offline, and duplicate device IDs or unknown devices return clear errors.
+- Added health and alert endpoints, plus tests for the core API and service behavior.
+
+![Day 1 Swagger output showing device registration, lookup, status, alerts, and health endpoints](docs-day1-screenshot.png)
+
+### Day 2: Monitoring summary and probe simulation
+
+- Added a device summary endpoint with total and per-status counts, plus the sorted set of device types.
+- Added an asynchronous simulated probe endpoint and demo. The probe is illustrative only: it does not contact a device or change its saved status or alerts.
+- Expanded API and service tests for summaries, probes, and their non-mutating behavior.
+- Documented the Swagger walkthrough and OpenAPI contract so the API can be explored locally.
+
+![Day 2 Swagger output showing the device summary and simulated probe endpoints](docs-day2-screenshot.png)
+
 ## API
 
-![NetPulse Swagger UI showing the API endpoints and schemas](docs-screenshot.png)
+The full interactive API documentation is available at `/docs`; the generated OpenAPI contract is available at `/openapi.json`.
+
+![Full NetPulse Swagger UI showing all API endpoints and schemas](docs-screenshot.png)
 
 ## Start
 
