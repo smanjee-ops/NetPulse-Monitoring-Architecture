@@ -2,6 +2,10 @@
 
 A small FastAPI network-monitoring architecture exercise. It does not probe devices or persist data; devices and alerts are cleared when the application process restarts.
 
+## API
+
+![NetPulse Swagger UI showing the API endpoints and schemas](docs-screenshot.png)
+
 ## Start
 
 From the project root, create and activate a Python virtual environment, then install and run:
