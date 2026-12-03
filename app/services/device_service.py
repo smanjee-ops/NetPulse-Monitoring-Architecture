@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 from app.events import create_offline_alert
-from app.models import DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
+from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
 from app.repositories.contracts import DeviceRepository
 
 
@@ -22,6 +24,9 @@ class DeviceService:
 
     def list(self) -> list[DeviceResponse]:
         return self._repository.list_devices()
+
+    def list_alerts(self) -> list[AlertResponse]:
+        return self._repository.list_alerts()
 
     def get_device_summary(self) -> DeviceSummary:
         devices = self._repository.list_devices()
