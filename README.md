@@ -20,6 +20,8 @@ A small FastAPI network-monitoring architecture exercise. Device and alert recor
 - Expanded API and service tests for summaries, probes, and their non-mutating behavior.
 - Documented the Swagger walkthrough and OpenAPI contract so the API can be explored locally.
 
+![Day 2 Swagger output showing the device summary and simulated probe endpoints](docs-day2-screenshot.png)
+
 ### Day 3: SQLite persistence and Python runtime
 
 - Replaced the in-memory API storage with a SQLAlchemy 2.x repository while keeping the `DeviceRepository` contract and `DeviceService` rules.
@@ -27,7 +29,7 @@ A small FastAPI network-monitoring architecture exercise. Device and alert recor
 - API tests use isolated temporary SQLite files. `netpulse.db` is created in the project root and ignored by Git.
 - Run `python -m examples.sqlite_crud_demo` to demonstrate create, read, update, and delete against a disposable database.
 
-![Day 2 Swagger output showing the device summary and simulated probe endpoints](docs-day2-screenshot.png)
+![Day 3 Swagger output showing persisted devices, summary counts, and the offline alert](docs-day3-screenshot.png)
 
 ## API
 
