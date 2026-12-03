@@ -1,6 +1,6 @@
 # NetPulse
 
-A small FastAPI network-monitoring architecture exercise. It does not probe devices or persist data; devices and alerts are cleared when the application process restarts.
+A small FastAPI network-monitoring architecture exercise. Device and alert records are stored in a local SQLite database. The probe endpoint remains a deterministic simulation and does not contact devices.
 
 ## Project Progress
 
@@ -22,6 +22,15 @@ A small FastAPI network-monitoring architecture exercise. It does not probe devi
 
 ![Day 2 Swagger output showing the device summary and simulated probe endpoints](docs-day2-screenshot.png)
 
+### Day 3: SQLite persistence and Python runtime
+
+- Replaced the in-memory API storage with a SQLAlchemy 2.x repository while keeping the `DeviceRepository` contract and `DeviceService` rules.
+- Device status changes and their offline alerts use one request-scoped session and commit or roll back together.
+- API tests use isolated temporary SQLite files. `netpulse.db` is created in the project root and ignored by Git.
+- Run `python -m examples.sqlite_crud_demo` to demonstrate create, read, update, and delete against a disposable database.
+
+![Day 3 Swagger output showing persisted devices, summary counts, and the offline alert](docs-day3-screenshot.png)
+
 ## API
 
 The full interactive API documentation is available at `/docs`; the generated OpenAPI contract is available at `/openapi.json`.
@@ -41,7 +50,7 @@ uvicorn app.main:app --reload
 
 On Windows, activate with `.venv\Scripts\activate` instead. Select the `.venv` interpreter in VS Code. Open http://127.0.0.1:8000/docs for Swagger UI or http://127.0.0.1:8000/openapi.json for the generated contract.
 
-Device and alert data are held in memory and reset whenever the application process restarts. The probe endpoint is a deterministic asynchronous simulation; it does not contact devices or change their saved status.
+Device and alert data are stored in `netpulse.db` and survive application restarts. The probe endpoint is a deterministic asynchronous simulation; it does not contact devices or change their saved status.
 
 ## Swagger walkthrough
 
@@ -61,16 +70,20 @@ In `PATCH /devices/{device_id}/status`, enter `RTR-101` and submit `{"status": "
 
 Register a router and a switch to try `GET /devices/summary`; it reports device and status counts plus sorted unique device types. `GET /devices/{device_id}/probe` returns a simulated reachability response for a registered device without changing status or alerts. Run `python -m examples.async_probe_demo` from the project root to compare sequential and concurrent simulated waits.
 
+To demonstrate all four CRUD actions without exposing a public delete endpoint or touching the application database, run `python -m examples.sqlite_crud_demo` from the project root.
+
 ## Tests
 
-With the virtual environment activated, run `python -m pytest -q` from the project root. Service tests create a new repository per test.
+With the virtual environment activated, run `python -m pytest -q` from the project root. API and SQLAlchemy tests use temporary SQLite files; they do not modify `netpulse.db`.
 
 ## Architecture
 
 - Models validate request data and define response schemas; IPv4 addresses are checked with Python's `ipaddress` module.
 - Routes expose HTTP endpoints; application-level exception handlers translate domain errors into HTTP responses.
 - The service enforces duplicate and missing-device rules and detects online-to-offline transitions.
-- The repository owns the instance-level device dictionary and alert list, returning copies to callers and implementing the `DeviceRepository` protocol.
+- The SQLAlchemy repository implements the `DeviceRepository` protocol and converts database rows to the existing Pydantic response models. A request-scoped session owns the transaction.
 - The event function creates a UTC-stamped offline alert and saves it through the repository.
 
-FastAPI generates `/openapi.json` from the routes, response declarations, and Pydantic models; Swagger UI uses that contract. All layers run in one application process, so NetPulse is one deployable modular monolith. A future database-backed repository implementing the same methods could replace the in-memory repository without changing the service's business rules; its wiring and type annotations can then be updated to a shared repository interface.
+FastAPI generates `/openapi.json` from the routes, response declarations, and Pydantic models; Swagger UI uses that contract. Uvicorn is the ASGI server that runs the FastAPI ASGI application. ASGI supports asynchronous endpoints such as the simulated probe. The regular database routes use synchronous handlers so SQLAlchemy lookups do not block an async event loop; the async probe currently performs one synchronous lookup before awaiting its simulation, a small-lab trade-off. Older WSGI interfaces are synchronous and do not provide the same native async request model.
+
+All layers run in one application process, so NetPulse is one deployable modular monolith. The SQLite schema is created at application startup for this lab; migrations are intentionally out of scope.

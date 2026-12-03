@@ -1,12 +1,16 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db.database import create_database_engine
 from app.main import create_app
 
 
 @pytest.fixture
-def client() -> TestClient:
-    return TestClient(create_app())
+def client(tmp_path) -> TestClient:
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'api.db'}")
+    with TestClient(create_app(engine)) as test_client:
+        yield test_client
+    engine.dispose()
 
 
 @pytest.fixture
@@ -52,7 +56,7 @@ def test_invalid_device_returns_422(
     assert client.post("/devices", json=device).status_code == 422
 
 
-def test_openapi_contract_and_fresh_application(client: TestClient) -> None:
+def test_openapi_contract_and_fresh_application(client: TestClient, tmp_path) -> None:
     schema = client.get("/openapi.json").json()
     assert sum(len(operations) for operations in schema["paths"].values()) == 8
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
@@ -61,7 +65,10 @@ def test_openapi_contract_and_fresh_application(client: TestClient) -> None:
     assert "/devices/summary" in schema["paths"]
     assert "/devices/{device_id}/probe" in schema["paths"]
     assert client.get("/docs").status_code == 200
-    assert TestClient(create_app()).get("/alerts").json() == []
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
+    with TestClient(create_app(engine)) as fresh_client:
+        assert fresh_client.get("/alerts").json() == []
+    engine.dispose()
 
 
 def test_summary_and_probe_do_not_mutate_device_or_alerts(
