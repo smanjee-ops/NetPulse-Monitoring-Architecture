@@ -680,9 +680,9 @@ The first seed creates missing `admin` and `viewer` users. The second skips both
 
 ### Output and Result
 
-The starting local database had 18 devices and 5 alerts. After creating the user table it retained 18 devices, 5 alerts and 0 users; integrity check returned `ok`. The backend suite passed 41 tests with one Starlette/httpx deprecation warning, and the frontend build passed. The seed command was run twice against a disposable database: it inserted two users, then skipped both. Anonymous device access and invalid login returned 401 on the live API. Seeding and live-account checks remain pending until local passwords are configured.
+The starting local database had 18 devices and 5 alerts. After local seeding it retained 18 devices and 5 alerts and contained two active users; integrity check returned `ok`. The seed command inserted two users on its first run and skipped both on its second. The backend suite passed 41 tests with one Starlette/httpx deprecation warning, and the frontend build passed. Both live logins and profiles returned 200, anonymous and invalid-token reads returned 401, and a viewer write returned 403. Admin writes were verified in isolated tests.
 
-Browser checks used a separate disposable database and synthetic accounts: both roles signed in, admin write controls were present, viewer write controls were absent, logout and refresh returned to login, and the mobile dashboard had no page-width overflow. The screenshots below show only disposable records and no credentials. The dev proxy defaults to port 8001; set `NETPULSE_API_TARGET` when starting Vite to use a different local test API.
+Browser checks with the local accounts confirmed both roles can sign in, admin write controls are present, viewer write controls are absent, logout and refresh return to login, and the mobile dashboard has no page-width overflow. The screenshots below use a separate disposable database and synthetic accounts, showing no credentials. The dev proxy defaults to port 8001; set `NETPULSE_API_TARGET` when starting Vite to use a different local test API.
 
 ![Day 9 NetPulse login screen](docs-day9-login.png)
 
