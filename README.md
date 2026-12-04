@@ -407,7 +407,7 @@ Day 5 extends the existing `/devices` list operation and adds repeatable demonst
 
 The seed script adds the lab's 15 devices using deterministic IDs because the existing API model requires `device_id` at creation. It skips records matching a seed ID, name, or IP address, reports inserted/skipped counts, and does not update or delete existing devices. The current local database had two records before seeding; after the two requested runs it contains 17 devices: 12 online and 5 offline.
 
-The lab also asks to connect an existing React/Vite dashboard. No `frontend/` directory, `package.json`, or Vite configuration is present in this checkout, so no replacement frontend was created. The dashboard portion remains pending until the existing frontend is added to this workspace or its location is provided.
+The React/Vite dashboard fetches the real `/devices` response through the Vite development proxy. It calculates total, online, and offline counts from the returned records and renders a device table with string-safe IDs. Loading, empty, API error, and refresh states are included. The starter frontend was absent from this checkout, so a minimal React + TypeScript + Vite app was added for this capstone. No sample records are hardcoded into the UI.
 
 ### Important Files
 
@@ -416,6 +416,9 @@ The lab also asks to connect an existing React/Vite dashboard. No `frontend/` di
 | [app/routes/devices.py](app/routes/devices.py) | Query parameter validation and offset-only default page size |
 | [app/services/device_service.py](app/services/device_service.py) | Filtering, case-insensitive search, ID sorting, and pagination |
 | [scripts/seed_devices.py](scripts/seed_devices.py) | Idempotent insertion of the 15 specified demo devices |
+| [frontend/src/App.tsx](frontend/src/App.tsx) | API-backed summary cards, device inventory table, and user-visible loading/error/empty states |
+| [frontend/src/api.ts](frontend/src/api.ts) | Typed device contract and `/devices` fetch helper |
+| [frontend/vite.config.ts](frontend/vite.config.ts) | Development proxy from `/devices` to FastAPI on port 8000 |
 | [tests/test_api.py](tests/test_api.py) | List filtering, ordering, page boundaries, and 422 checks |
 | [tests/test_seed_devices.py](tests/test_seed_devices.py) | Seed idempotency and preservation of existing UUID-style records |
 
@@ -433,7 +436,8 @@ python scripts/seed_devices.py
 
 5. Confirm the first run inserts missing records and the second run inserts zero duplicates. Existing local records are never reset or overwritten.
 6. Run the complete test suite. Seed tests use a temporary SQLite file, not `netpulse.db`.
-7. Resume the React dashboard step only when the existing Vite application is available; preserve its current design and fetch the real `/devices` response.
+7. Fetch the real `/devices` list in the React dashboard through the Vite proxy. Calculate summary totals from the API data and render the inventory table without hardcoded sample devices.
+8. Run the Vite production build, start the dev server alongside FastAPI, and verify that the populated dashboard persists on refresh because it reads from SQLite through the API.
 
 ### Run and Verify
 
@@ -443,6 +447,17 @@ Run the backend tests and seed script from the project root (activate `.venv` fi
 python -m pytest -q
 python scripts/seed_devices.py
 ```
+
+In a second terminal, start the React dashboard:
+
+```bash
+cd frontend
+npm install
+npm run build
+npm run dev
+```
+
+Keep FastAPI running at `http://127.0.0.1:8000` and open the Vite URL printed in the terminal (normally `http://localhost:5173`). The Vite proxy forwards `/devices` to the backend; the browser does not need a separate API origin or CORS configuration.
 
 Start the API with `python -m uvicorn app.main:app --reload`, then check these requests in Swagger UI at `/docs`:
 
@@ -455,13 +470,13 @@ Start the API with `python -m uvicorn app.main:app --reload`, then check these r
 | `GET /devices?limit=5&offset=5` | Up to five results after the first five sorted matches |
 | `GET /devices?limit=101` | HTTP 422 |
 
-The dashboard verification, `npm run build`, and React screenshot cannot be completed until the existing frontend is present. No frontend assets, fake API data, or new API endpoints were added.
+The completed dashboard shows live counts and inventory from SQLite via `GET /devices`. Verify in the browser's Network panel that the proxied `/devices` request returns HTTP 200; no fake API records or new backend endpoints are used.
 
 ### Output and Final Result
 
-The backend now supports searchable, filtered, stable paginated device lists and repeatable demo seeding. The persistent database retains its original records alongside the 15 demo entries. The React dashboard remains an explicit follow-up because its existing source files are not in this workspace.
+NetPulse now has searchable, filtered, stable paginated device lists, repeatable demo seeding, and a React dashboard connected to the existing FastAPI/SQLite backend. The persistent database retains its original records alongside the 15 demo entries.
 
-![Day 5 live FastAPI search results and persisted device counts; React dashboard remains pending](docs-day5-screenshot.png)
+![Day 5 React dashboard showing live device counts and the persisted inventory table](docs-day5-screenshot.png)
 
 ## API Reference
 
@@ -483,6 +498,10 @@ There are eight HTTP operations. FastAPI generates `/openapi.json` from the rout
 ## Architecture
 
 ```text
+React + Vite dashboard
+          |
+GET /devices through Vite proxy
+          |
 HTTP request / Swagger UI
           |
 FastAPI routes + Pydantic models
