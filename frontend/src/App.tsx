@@ -31,7 +31,7 @@ import {
   type DeviceStatus,
   type DeviceType,
 } from './api'
-import { useAuth } from './AuthContext'
+import { useAuth } from './auth-context'
 import { LoginPage } from './LoginPage'
 import './netpulse.css'
 
@@ -316,7 +316,7 @@ function Dashboard() {
               </label>
               <label className="filter-control">
                 <span>Status</span>
-                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as DeviceStatus | 'all')}>
+                <select aria-label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as DeviceStatus | 'all')}>
                   <option value="all">All statuses</option>
                   <option value="online">Online</option>
                   <option value="offline">Offline</option>
@@ -324,7 +324,7 @@ function Dashboard() {
               </label>
               <label className="filter-control">
                 <span>Device type</span>
-                <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as DeviceType | 'all')}>
+                <select aria-label="Device type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as DeviceType | 'all')}>
                   <option value="all">All types</option>
                   <option value="router">Router</option>
                   <option value="switch">Switch</option>

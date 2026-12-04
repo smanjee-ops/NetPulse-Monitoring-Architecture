@@ -1,8 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { login, setSession, type User } from './api'
-
-interface AuthState { user: User | null; signIn: (username: string, password: string) => Promise<void>; signOut: () => void }
-const AuthContext = createContext<AuthState | null>(null)
+import { AuthContext } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -13,10 +11,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(result.user)
   }
   return <AuthContext.Provider value={{ user, signIn, signOut }}>{children}</AuthContext.Provider>
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-  if (!context) throw new Error('AuthProvider is required')
-  return context
 }

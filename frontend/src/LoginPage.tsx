@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Activity, Eye, EyeOff, LogIn } from 'lucide-react'
-import { useAuth } from './AuthContext'
+import { useAuth } from './auth-context'
 import { ApiError } from './api'
 
 export function LoginPage() {
