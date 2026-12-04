@@ -151,6 +151,13 @@ def test_device_list_filters_search_and_pagination(client: TestClient) -> None:
     ]
     assert [
         device["device_id"]
+        for device in client.get(
+            "/devices?search=Cisco&status=offline&device_type=switch"
+        ).json()
+    ] == ["DEV-03"]
+    assert client.get("/devices?search=NoSuchDevice").json() == []
+    assert [
+        device["device_id"]
         for device in client.get("/devices?limit=5&offset=5").json()
     ] == [f"DEV-{index:02}" for index in range(5, 10)]
     offset_page = client.get("/devices?offset=2").json()

@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over five labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
+NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over six labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
 
 ## Lab Guide
 
@@ -11,8 +11,9 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 3 | [Day 3: SQLite Persistence and Python Runtime](#day-3-sqlite-persistence-and-python-runtime) | Durable storage, request transactions, and a disposable CRUD demonstration |
 | 4 | [Day 4: Structured Logging and Request Tracing](#day-4-structured-logging-and-request-tracing) | Safe JSON events and one validated request ID across the HTTP lifecycle |
 | 5 | [Day 5: Advanced Device Listing and SQLite Seeding](#day-5-advanced-device-listing-and-sqlite-seeding) | Searchable, paginated API results and repeatable demo records |
+| 6 | [Day 6: React Device Registration and Filters](#day-6-react-device-registration-and-filters) | Dashboard registration plus API-backed search and filters |
 
-The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 5 API filtering and SQLite demo seeding.
+The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 6 React registration and filtering.
 
 ## Setup and Run
 
@@ -405,7 +406,7 @@ Day 5 extends the existing `/devices` list operation and adds repeatable demonst
 
 `GET /devices` continues to return a JSON list and now accepts optional `status`, `device_type`, `search`, `limit`, and `offset` query parameters. Search is case-insensitive across device ID, name, type, and IP address. Results are filtered, sorted by `device_id`, then paginated. With neither pagination parameter, all matches are returned. `limit` must be 1–100 and `offset` must be nonnegative; with an offset and no limit, the default page size is 20. Invalid pagination returns HTTP 422.
 
-The seed script adds the lab's 15 devices using deterministic IDs because the existing API model requires `device_id` at creation. It skips records matching a seed ID, name, or IP address, reports inserted/skipped counts, and does not update or delete existing devices. The current local database had two records before seeding; after the two requested runs it contains 17 devices: 12 online and 5 offline.
+The seed script adds the lab's 15 devices using deterministic IDs because the existing API model requires `device_id` at creation. It skips records matching a seed ID, name, or IP address, reports inserted/skipped counts, and does not update or delete existing devices. The local database had two records before seeding; after the two requested runs it contained 17 devices (12 online, 5 offline). Day 6 verification then added `RTR-106`, so the current database contains 18 devices (13 online, 5 offline).
 
 The React/Vite dashboard fetches the real `/devices` response through the Vite development proxy. It calculates total, online, and offline counts from the returned records and renders a device table with string-safe IDs. Loading, empty, API error, and refresh states are included. The starter frontend was absent from this checkout, so a minimal React + TypeScript + Vite app was added for this capstone. No sample records are hardcoded into the UI.
 
@@ -477,6 +478,72 @@ The completed dashboard shows live counts and inventory from SQLite via `GET /de
 NetPulse now has searchable, filtered, stable paginated device lists, repeatable demo seeding, and a React dashboard connected to the existing FastAPI/SQLite backend. The persistent database retains its original records alongside the 15 demo entries.
 
 ![Day 5 React dashboard showing live device counts and the persisted inventory table](docs-day5-screenshot.png)
+
+## Day 6: React Device Registration and Filters
+
+### Connection to Days 1–5
+
+Day 6 builds on the verified `POST /devices` and filtered `GET /devices` operations and the React/Vite dashboard from Day 5. It does not change backend routes, SQLite schema, request tracing, API response formats, or pagination behavior.
+
+### What Was Learned
+
+- Match React request payloads to the actual Pydantic schema instead of assuming identifiers are generated.
+- Keep server-side search and filters as query parameters rather than filtering a stale client-side copy.
+- Fetch full-inventory summary counts separately from the filtered table results.
+- Show actionable feedback for validation, duplicate-ID, network, loading, and empty-result states.
+
+### What Was Implemented
+
+The Add Device form submits `device_id`, `name`, `device_type`, `ip_address`, and `status` to the existing `POST /devices` endpoint through the Vite proxy. Device ID, name, type, and IPv4 address are required in the form; status defaults to online. The form validates required values and IPv4 syntax before sending. A successful response closes and resets the form, shows a confirmation, and reloads the device list and full summary. HTTP 409 duplicate messages and HTTP 422 validation details are displayed in the form.
+
+The inventory controls send `search`, `status`, and `device_type` together to the existing `GET /devices` endpoint. Search matches the backend's existing name, ID, type, and IP behavior. The status selector offers All/Online/Offline, and the type selector offers All/Router/Switch/Server. Clear Filters restores the complete inventory. Summary cards use the unfiltered `/devices/summary` endpoint, so counts remain global while the table is filtered. No pagination controls or status editing were added.
+
+### Important Files
+
+| File | Responsibility |
+| --- | --- |
+| [frontend/src/App.tsx](frontend/src/App.tsx) | Add Device form, client validation, inventory controls, feedback, and summary/table rendering |
+| [frontend/src/api.ts](frontend/src/api.ts) | Typed POST, GET filter query, summary calls, and error parsing |
+| [frontend/src/netpulse.css](frontend/src/netpulse.css) | Responsive form, modal, filters, and dashboard styling |
+| [frontend/vite.config.ts](frontend/vite.config.ts) | Same-origin development proxy to FastAPI on port 8000 |
+| [app/models.py](app/models.py) | Existing authoritative request schema and field validation |
+| [tests/test_api.py](tests/test_api.py) | Registration, validation, duplicates, combined filters, and empty result coverage |
+
+### Step-by-Step Approach
+
+1. Verify the existing `POST /devices` request model: `device_id`, `name`, `device_type`, and `ip_address` are required; status defaults to `online`. Duplicate IDs return 409, and invalid payloads return 422.
+2. Keep the existing Vite `/devices` proxy; use the same-origin API helper for POST, filtered GET requests, and the full-inventory summary.
+3. Add a responsive Add Device dialog with client-side required-field and IPv4 validation, a submitting state, and backend error feedback.
+4. Add search, status, and device-type controls that can be combined in one request. Keep summary counts independent of active table filters.
+5. Run the existing backend tests and the frontend linter/build. Verify successful registration, duplicate handling, filters, Clear Filters, and persistence after refresh.
+
+### Run and Verify
+
+Run the backend tests and start FastAPI from the project root:
+
+```bash
+python -m pytest tests/ -q
+python -m uvicorn app.main:app --reload
+```
+
+In a second terminal, start and build React:
+
+```bash
+cd frontend
+npm install
+npm run build
+npm run dev
+```
+
+Open the Vite URL (normally `http://localhost:5173`). Add a device using a fresh ID, then verify the response appears in the table and the summary updates. Search for its name, combine search with Online and Router, switch to Offline to see an empty result, and select Clear Filters to restore all records. The request payload is sent to the existing FastAPI route; the Vite proxy avoids a separate CORS configuration.
+
+The Day 6 browser check added `RTR-106` (`Chennai-Edge-Router`, `192.168.80.10`) to this local database. The live result is 18 total, 13 online, and 5 offline. Existing original and seeded records remain present.
+
+### Output and Final Result
+
+NetPulse now supports dashboard-based device registration and API-backed search/status/type filtering while preserving the previous backend and dashboard behavior. Registration errors are recoverable in the form, successful registration persists in SQLite, and full-inventory summary counts do not change when the table is filtered.
+
+![Day 6 NetPulse dashboard showing registration, search/filter controls, and live inventory](docs-day6-screenshot.png)
 
 ## API Reference
 
