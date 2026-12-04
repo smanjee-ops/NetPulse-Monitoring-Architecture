@@ -6,3 +6,4 @@ netpulse.db-*
 NetPulse_HandsOn07_Source.zip
 .env
 .jwt-secret
+.jwt-secret-*

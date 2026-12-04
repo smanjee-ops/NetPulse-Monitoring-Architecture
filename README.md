@@ -680,7 +680,7 @@ The first seed creates missing `admin` and `viewer` users. The second skips both
 
 ### Output and Result
 
-The starting local database had 18 devices and 5 alerts. After creating the user table it retained 18 devices, 5 alerts and 0 users; integrity check returned `ok`. The backend suite passed 38 tests with one Starlette/httpx deprecation warning, and the frontend build passed. Anonymous device access and invalid login returned 401 on the live API. Seeding and live-account checks remain pending until local passwords are configured.
+The starting local database had 18 devices and 5 alerts. After creating the user table it retained 18 devices, 5 alerts and 0 users; integrity check returned `ok`. The backend suite passed 41 tests with one Starlette/httpx deprecation warning, and the frontend build passed. The seed command was run twice against a disposable database: it inserted two users, then skipped both. Anonymous device access and invalid login returned 401 on the live API. Seeding and live-account checks remain pending until local passwords are configured.
 
 Browser checks used a separate disposable database and synthetic accounts: both roles signed in, admin write controls were present, viewer write controls were absent, logout and refresh returned to login, and the mobile dashboard had no page-width overflow. The screenshots below show only disposable records and no credentials. The dev proxy defaults to port 8001; set `NETPULSE_API_TARGET` when starting Vite to use a different local test API.
 

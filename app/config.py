@@ -1,5 +1,6 @@
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,13 +17,20 @@ def signing_secret() -> str:
             raise ValueError("JWT_SECRET_KEY must be at least 32 bytes")
         return configured
     path = ROOT / ".jwt-secret"
-    try:
-        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return path.read_text().strip()
-    with os.fdopen(descriptor, "w") as secret_file:
-        secret = secrets.token_urlsafe(48)
-        secret_file.write(secret)
+    if not path.exists():
+        descriptor, temporary_path = tempfile.mkstemp(prefix=".jwt-secret-", dir=ROOT)
+        try:
+            with os.fdopen(descriptor, "w") as secret_file:
+                secret_file.write(secrets.token_urlsafe(48))
+            try:
+                os.link(temporary_path, path)
+            except FileExistsError:
+                pass
+        finally:
+            os.unlink(temporary_path)
+    secret = path.read_text().strip()
+    if len(secret.encode()) < 32:
+        raise ValueError("Local signing secret must be at least 32 bytes")
     return secret
 
 
