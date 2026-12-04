@@ -68,7 +68,7 @@ def test_invalid_device_returns_422(
 
 def test_openapi_contract_and_fresh_application(client: TestClient, tmp_path) -> None:
     schema = client.get("/openapi.json").json()
-    assert sum(len(operations) for operations in schema["paths"].values()) == 8
+    assert sum(len(operations) for operations in schema["paths"].values()) == 9
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}/status"]["patch"]["responses"]

@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over six labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
+NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over seven labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries and SQL analytics. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
 
 ## Lab Guide
 
@@ -12,8 +12,9 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 4 | [Day 4: Structured Logging and Request Tracing](#day-4-structured-logging-and-request-tracing) | Safe JSON events and one validated request ID across the HTTP lifecycle |
 | 5 | [Day 5: Advanced Device Listing and SQLite Seeding](#day-5-advanced-device-listing-and-sqlite-seeding) | Searchable, paginated API results and repeatable demo records |
 | 6 | [Day 6: React Device Registration and Filters](#day-6-react-device-registration-and-filters) | Dashboard registration plus API-backed search and filters |
+| 7 | [Day 7: Advanced SQLite Analytics](#day-7-advanced-sqlite-analytics) | SQL aggregation, alert demonstrations, and dashboard analytics |
 
-The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 6 React registration and filtering.
+The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, including Day 7 analytics.
 
 ## Setup and Run
 
@@ -545,6 +546,82 @@ NetPulse now supports dashboard-based device registration and API-backed search/
 
 ![Day 6 NetPulse dashboard showing registration, search/filter controls, and live inventory](docs-day6-screenshot.png)
 
+## Day 7: Advanced SQLite Analytics
+
+### Connection to Days 1-6
+
+Day 7 adds read-only SQL analytics to the existing SQLite-backed API and dashboard. Registration, filters, device status changes, logging, and request tracing remain unchanged. An offline device does not necessarily have an alert: alerts are created on online-to-offline transitions, not initial registration.
+
+### What Was Learned
+
+- Use `COUNT` and `GROUP BY` to summarize saved devices by type and status.
+- Use a left outer join to retain devices with zero alerts, and an inner join with `HAVING COUNT(...) > 1` to identify repeated-alert devices.
+- Use a correlated subquery with `AND`/`OR` comparisons to select each device's latest alert; timestamp ties are resolved by the larger alert ID.
+- Inspect `EXPLAIN QUERY PLAN` and make a consistent SQLite backup before adding reversible demonstration data.
+
+### What Was Implemented
+
+The existing `devices` table contains `device_id`, `name`, `device_type`, `ip_address`, and `status`; `alerts` contains `id`, `device_id`, `message`, and `timestamp`. The join uses `alerts.device_id = devices.device_id`; the current schema does not declare a foreign key. Total alerts counts all alert rows, including any orphaned alerts, while per-device counts, repeated devices, and latest alerts include only matching devices. Latest alerts are one per matching device, ordered newest first.
+
+`GET /analytics/devices` returns global `total_devices`, `online_count`, `offline_count`, `by_type`, `total_alerts`, `alerts_per_device`, `repeated_alert_devices`, and `latest_alerts`. Empty tables return zero counts and empty lists. The React dashboard fetches this response independently of inventory filters and refreshes it after registration. For example, after the local demonstration:
+
+```json
+{
+  "total_devices": 18,
+  "online_count": 13,
+  "offline_count": 5,
+  "by_type": [
+    {"device_type": "router", "online": 4, "offline": 3},
+    {"device_type": "server", "online": 4, "offline": 1},
+    {"device_type": "switch", "online": 5, "offline": 1}
+  ],
+  "total_alerts": 5,
+  "alerts_per_device": [{"device_id": "RTR-101", "name": "Branch Router", "alert_count": 3}],
+  "repeated_alert_devices": [{"device_id": "RTR-101", "name": "Branch Router", "alert_count": 3}],
+  "latest_alerts": [{"id": 3, "device_id": "RTR-101", "name": "Branch Router", "message": "[NetPulse Hands-on 7 DEMO 02] Repeated connectivity interruption", "timestamp": "2026-12-04T05:44:04.428434Z"}]
+}
+```
+
+The `alerts_per_device` and `latest_alerts` lists above are abbreviated; the actual response includes every matching device and its latest alert. Counts depend on local data.
+
+### Important Files
+
+| File | Responsibility |
+| --- | --- |
+| [app/repositories/analytics_repository.py](app/repositories/analytics_repository.py) | SQLAlchemy aggregation, joins, HAVING, and latest-alert subquery |
+| [app/routes/analytics.py](app/routes/analytics.py) | Typed read-only analytics endpoint |
+| [app/models.py](app/models.py) | Analytics response models |
+| [frontend/src/App.tsx](frontend/src/App.tsx) | API-backed device and alert analytics alongside existing inventory |
+| [frontend/src/api.ts](frontend/src/api.ts) | Typed analytics response and request |
+| [frontend/vite.config.ts](frontend/vite.config.ts) | Development proxy for analytics and devices |
+| [scripts/seed_demo_alerts.py](scripts/seed_demo_alerts.py) | Backed-up, repeatable demo-alert seed and cleanup |
+| [tests/test_analytics.py](tests/test_analytics.py) | Isolated endpoint, aggregation, join, and empty-data checks |
+| [tests/test_seed_demo_alerts.py](tests/test_seed_demo_alerts.py) | Repeatability, cleanup, and data-preservation checks |
+
+### Run and Verify
+
+1. Start FastAPI from the project root and the Vite dashboard as described in [Setup and Run](#setup-and-run) and Day 6. Open `/docs` and execute `GET /analytics/devices`.
+2. With an existing database and at least one device, run the seed twice from the project root:
+
+```bash
+python scripts/seed_demo_alerts.py
+python scripts/seed_demo_alerts.py
+```
+
+Each invocation creates and checks a uniquely named `netpulse.db-backup-hands-on-7-*` SQLite backup before any seed or cleanup write. The first run inserts up to four marked alerts; the second skips all four. It uses `RTR-101` when present, otherwise the first device by ID, and places two alerts on that device. Other alerts use additional existing devices where available. Do not run multiple seed processes simultaneously. The script does not add or modify devices.
+
+3. Refresh the dashboard and check device distribution, repeated alerts, and latest alerts. To remove only this script's exact demo messages, run `python scripts/seed_demo_alerts.py --cleanup`; existing alerts remain. Restore a backup only with the application stopped and after preserving any newer data.
+4. Run `python -m pytest -q`, `git diff --check`, and `npm --prefix frontend run build`. Tests use temporary databases.
+5. After reviewing and committing the source, create a tracked-source archive with `git archive --format=zip -o NetPulse_HandsOn07_Source.zip HEAD`. This excludes ignored local databases, backups, dependencies, and build outputs. The original lab's PowerShell checkpoint script is not present in this checkout.
+
+### Query Plan and Result
+
+On the local database, `EXPLAIN QUERY PLAN` for the left join scanned the devices primary-key index and used an automatic covering index on `alerts.device_id`; the latest-alert query scanned alerts in its correlated subquery and used a temporary B-tree for ordering. No persistent index was added for this small local dataset; an index on `(device_id, timestamp, id)` should be evaluated with representative larger data and a deliberate migration.
+
+The verified database contained 18 devices (13 online, 5 offline), one pre-existing alert, and four new demo alerts (IDs 2-5). The second seed inserted zero. The inner join and `HAVING` returned `RTR-101` with three alerts, while the latest query returned IDs 5, 4, and 3. The pre-seed backup is `netpulse.db-backup-hands-on-7-20261204-054625`; the database and backups are local and excluded from Git. SQLite `PRAGMA integrity_check` returned `ok`.
+
+![Day 7 NetPulse dashboard showing device and alert analytics](docs-day7-screenshot.png)
+
 ## API Reference
 
 | Method | Path | Purpose | Successful response |
@@ -556,9 +633,10 @@ NetPulse now supports dashboard-based device registration and API-backed search/
 | `PATCH` | `/devices/{device_id}/status` | Update status and create an alert on an online-to-offline transition | 200, updated device |
 | `GET` | `/devices/{device_id}/probe` | Simulate reachability for an existing device | 200, simulated result |
 | `GET` | `/alerts` | List saved offline alerts | 200, alert list |
+| `GET` | `/analytics/devices` | Aggregate device and alert analytics | 200, analytics object |
 | `GET` | `/health` | Check application health | 200, `{"status":"ok"}` |
 
-There are eight HTTP operations. FastAPI generates `/openapi.json` from the routes and Pydantic models, and Swagger UI at `/docs` uses that contract. There is no public delete endpoint; deletion appears only in the standalone CRUD example.
+There are nine HTTP operations. FastAPI generates `/openapi.json` from the routes and Pydantic models, and Swagger UI at `/docs` uses that contract. There is no public delete endpoint; deletion appears only in the standalone CRUD example and demo-alert cleanup script.
 
 ![Full NetPulse Swagger UI showing API endpoints and schemas](docs-screenshot.png)
 

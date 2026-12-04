@@ -12,6 +12,7 @@ from starlette.responses import PlainTextResponse
 from app.db.database import create_session_factory, engine
 from app.db.models import Base
 from app.logging_config import configure_logging, safe_device_id
+from app.routes.analytics import router as analytics_router
 from app.routes.devices import router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
@@ -105,6 +106,7 @@ def create_app(database_engine=None) -> FastAPI:
         )
 
     application.include_router(router)
+    application.include_router(analytics_router)
     return application
 
 

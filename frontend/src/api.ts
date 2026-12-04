@@ -24,6 +24,23 @@ export interface DeviceSummary {
   device_types: DeviceType[]
 }
 
+export interface DeviceAnalytics {
+  total_devices: number
+  online_count: number
+  offline_count: number
+  by_type: { device_type: string; online: number; offline: number }[]
+  total_alerts: number
+  alerts_per_device: { device_id: string; name: string; alert_count: number }[]
+  repeated_alert_devices: { device_id: string; name: string; alert_count: number }[]
+  latest_alerts: { id: number; device_id: string; name: string; message: string; timestamp: string }[]
+}
+
+export async function fetchDeviceAnalytics(signal?: AbortSignal): Promise<DeviceAnalytics> {
+  const response = await fetch('/analytics/devices', { signal })
+  if (!response.ok) throw await requestError(response)
+  return response.json() as Promise<DeviceAnalytics>
+}
+
 export class ApiError extends Error {
   readonly status: number
 

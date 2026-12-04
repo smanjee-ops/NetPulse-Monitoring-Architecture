@@ -64,3 +64,34 @@ class ProbeResponse(BaseModel):
     device_id: str
     reachable: bool
     simulated: bool
+
+
+class DeviceTypeAnalytics(BaseModel):
+    device_type: str
+    online: int
+    offline: int
+
+
+class DeviceAlertCount(BaseModel):
+    device_id: str
+    name: str
+    alert_count: int
+
+
+class LatestDeviceAlert(BaseModel):
+    id: int
+    device_id: str
+    name: str
+    message: str
+    timestamp: datetime
+
+
+class DeviceAnalytics(BaseModel):
+    total_devices: int
+    online_count: int
+    offline_count: int
+    by_type: list[DeviceTypeAnalytics]
+    total_alerts: int
+    alerts_per_device: list[DeviceAlertCount]
+    repeated_alert_devices: list[DeviceAlertCount]
+    latest_alerts: list[LatestDeviceAlert]
