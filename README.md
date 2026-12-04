@@ -461,6 +461,8 @@ The dashboard verification, `npm run build`, and React screenshot cannot be comp
 
 The backend now supports searchable, filtered, stable paginated device lists and repeatable demo seeding. The persistent database retains its original records alongside the 15 demo entries. The React dashboard remains an explicit follow-up because its existing source files are not in this workspace.
 
+![Day 5 live FastAPI search results and persisted device counts; React dashboard remains pending](docs-day5-screenshot.png)
+
 ## API Reference
 
 | Method | Path | Purpose | Successful response |
