@@ -13,6 +13,7 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 5 | [Day 5: Advanced Device Listing and SQLite Seeding](#day-5-advanced-device-listing-and-sqlite-seeding) | Searchable, paginated API results and repeatable demo records |
 | 6 | [Day 6: React Device Registration and Filters](#day-6-react-device-registration-and-filters) | Dashboard registration plus API-backed search and filters |
 | 7 | [Day 7: Advanced SQLite Analytics](#day-7-advanced-sqlite-analytics) | SQL aggregation, alert demonstrations, and dashboard analytics |
+| 8 | [Hands-on 8: Django Fundamentals and Admin](Hands-on-8/README.md) | Independent Django ORM, Admin, and template-based dashboard |
 
 The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, including Day 7 analytics.
 
@@ -621,6 +622,12 @@ On the local database, `EXPLAIN QUERY PLAN` for the left join scanned the device
 The verified database contained 18 devices (13 online, 5 offline), one pre-existing alert, and four new demo alerts (IDs 2-5). The second seed inserted zero. The inner join and `HAVING` returned `RTR-101` with three alerts, while the latest query returned IDs 5, 4, and 3. The pre-seed backup is `netpulse.db-backup-hands-on-7-20261204-054625`; the database and backups are local and excluded from Git. SQLite `PRAGMA integrity_check` returned `ok`.
 
 ![Day 7 NetPulse dashboard showing device and alert analytics](docs-day7-screenshot.png)
+
+## Day 8: Django Fundamentals and Admin
+
+Hands-on 8 rebuilds the NetPulse scenario as an independent Django application with its own SQLite database, Django Admin, and server-rendered dashboard. Setup, seed results, ORM examples, and validation are documented in the [Hands-on 8 guide](Hands-on-8/README.md).
+
+![Hands-on 8 Django dashboard showing device totals and inventory](Hands-on-8/dashboard-output.png)
 
 ## API Reference
 

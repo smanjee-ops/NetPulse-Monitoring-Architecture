@@ -1,0 +1,27 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Overview{% endblock %} | NetPulse</title>
+  <link rel="stylesheet" href="{% static 'devices/style.css' %}">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'devices:dashboard' %}"><span class="brand-mark">N</span><span>NetPulse<small>NETWORK OPERATIONS</small></span></a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav aria-label="Main navigation">
+        <a class="nav-link {% block overview_active %}{% endblock %}" href="{% url 'devices:dashboard' %}"><span class="nav-symbol" aria-hidden="true">&#9638;</span> Overview</a>
+        <a class="nav-link {% block inventory_active %}{% endblock %}" href="{% url 'devices:device_list' %}"><span class="nav-symbol" aria-hidden="true">&#9776;</span> Device inventory</a>
+      </nav>
+      <div class="sidebar-footer"><span class="connection-dot"></span><span>Local workspace<small>Django + SQLite</small></span></div>
+    </aside>
+    <main class="main-content">
+      <div class="topbar"><span>Network operations <span class="divider">/</span> <strong>{% block breadcrumb %}Overview{% endblock %}</strong></span><a href="{% url 'admin:index' %}">Django Admin <span aria-hidden="true">&#8599;</span></a></div>
+      <div class="content">{% block content %}{% endblock %}</div>
+    </main>
+  </div>
+</body>
+</html>

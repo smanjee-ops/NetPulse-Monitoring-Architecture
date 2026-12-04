@@ -1,0 +1,20 @@
+{% extends 'devices/base.html' %}
+{% block title %}Device inventory{% endblock %}
+{% block inventory_active %}active{% endblock %}
+{% block breadcrumb %}Device inventory{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">NETWORK / INVENTORY</p><h1>Device inventory</h1><p class="subtitle">Browse and filter your registered devices.</p></div>
+  <a class="primary-button" href="{% url 'admin:devices_device_add' %}"><span aria-hidden="true">+</span> Add Device</a>
+</div>
+<section class="inventory-section" aria-labelledby="inventory-heading">
+  <div class="section-heading"><div><p class="eyebrow">YOUR NETWORK</p><h2 id="inventory-heading">All devices</h2><p>Saved inventory and current status</p></div></div>
+  <form class="filters" method="get" action="{% url 'devices:device_list' %}">
+    <label class="search-filter"><span>Search</span><input type="search" name="search" value="{{ search }}" placeholder="Name, ID, IP or location"></label>
+    <label><span>Device type</span><select name="device_type"><option value="">All types</option>{% for value, label in device_types %}<option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label><span>Status</span><select name="status"><option value="">All statuses</option>{% for value, label in statuses %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <div class="filter-actions"><button class="primary-button" type="submit">Apply filters</button><a class="clear-link" href="{% url 'devices:device_list' %}">Clear filters</a></div>
+  </form>
+  {% include 'devices/_device_table.html' %}
+</section>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends 'devices/base.html' %}
+{% block title %}Overview{% endblock %}
+{% block overview_active %}active{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">NETWORK / OVERVIEW</p><h1>Device overview</h1><p class="subtitle">Your network inventory at a glance.</p></div>
+  <a class="primary-button" href="{% url 'admin:devices_device_add' %}"><span aria-hidden="true">+</span> Add Device</a>
+</div>
+<section class="metrics" aria-label="Device totals">
+  <article class="metric metric-total"><div class="metric-label">Total devices <span class="metric-icon">&#9638;</span></div><strong>{{ totals.total }}</strong><p>Registered devices</p></article>
+  <article class="metric"><div class="metric-label">Online <span class="metric-icon online-icon">&#9679;</span></div><strong>{{ totals.online }}</strong><p><span class="status-dot online-dot"></span>Online devices</p></article>
+  <article class="metric"><div class="metric-label">Offline <span class="metric-icon offline-icon">&#9679;</span></div><strong>{{ totals.offline }}</strong><p><span class="status-dot offline-dot"></span>Offline devices</p></article>
+  <article class="metric"><div class="metric-label">Locations <span class="metric-icon">&#9672;</span></div><strong>{{ totals.locations }}</strong><p>Distinct locations</p></article>
+</section>
+<section class="inventory-section" aria-labelledby="inventory-heading">
+  <div class="section-heading"><div><p class="eyebrow">YOUR NETWORK</p><h2 id="inventory-heading">Device inventory</h2><p>First five devices by ID</p></div><a class="secondary-button" href="{% url 'devices:device_list' %}">View all devices <span aria-hidden="true">&#8594;</span></a></div>
+  {% include 'devices/_device_table.html' %}
+</section>
+{% endblock %}

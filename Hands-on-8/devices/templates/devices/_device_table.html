@@ -1,0 +1,8 @@
+{% if devices %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Device ID</th><th>Name</th><th>Type</th><th>IP address</th><th>Status</th><th>Location</th><th>Created</th></tr></thead>
+  <tbody>{% for device in devices %}<tr>
+    <td class="device-id">{{ device.device_id }}</td><td class="device-name">{{ device.device_name }}</td><td>{{ device.get_device_type_display }}</td><td class="device-ip">{{ device.ip_address }}</td><td><span class="status status-{{ device.status|lower }}"><span class="status-dot"></span>{{ device.get_status_display }}</span></td><td>{{ device.location }}</td><td>{{ device.created_at|date:'M j, Y' }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<div class="empty-state"><strong>{% if has_filters %}No matching devices{% else %}No devices registered{% endif %}</strong><p>{% if has_filters %}Try a different search or filter.{% else %}Add a device to start your inventory.{% endif %}</p></div>{% endif %}
