@@ -121,6 +121,50 @@ def test_summary_and_probe_do_not_mutate_device_or_alerts(
     assert client.get("/devices/missing/probe").status_code == 404
 
 
+def test_device_list_filters_search_and_pagination(client: TestClient) -> None:
+    for index in reversed(range(22)):
+        response = client.post(
+            "/devices",
+            json={
+                "device_id": f"DEV-{index:02}",
+                "name": "Cisco Core" if index == 3 else f"Device {index:02}",
+                "device_type": "router" if index % 2 == 0 else "switch",
+                "ip_address": f"10.60.0.{index + 1}",
+                "status": "online" if index % 2 == 0 else "offline",
+            },
+        )
+        assert response.status_code == 201
+
+    all_devices = client.get("/devices").json()
+    assert len(all_devices) == 22
+    assert [device["device_id"] for device in all_devices] == [
+        f"DEV-{index:02}" for index in range(22)
+    ]
+    assert [device["device_id"] for device in client.get("/devices?status=offline").json()] == [
+        f"DEV-{index:02}" for index in range(1, 22, 2)
+    ]
+    assert [device["device_id"] for device in client.get("/devices?device_type=router").json()] == [
+        f"DEV-{index:02}" for index in range(0, 22, 2)
+    ]
+    assert [device["device_id"] for device in client.get("/devices?search=cIsCo").json()] == [
+        "DEV-03"
+    ]
+    assert [
+        device["device_id"]
+        for device in client.get("/devices?limit=5&offset=5").json()
+    ] == [f"DEV-{index:02}" for index in range(5, 10)]
+    offset_page = client.get("/devices?offset=2").json()
+    assert len(offset_page) == 20
+    assert [device["device_id"] for device in offset_page] == [
+        f"DEV-{index:02}" for index in range(2, 22)
+    ]
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1"])
+def test_device_list_rejects_invalid_pagination(client: TestClient, query: str) -> None:
+    assert client.get(f"/devices?{query}").status_code == 422
+
+
 def test_request_ids_are_generated_validated_and_logged(
     client: TestClient, capsys
 ) -> None:

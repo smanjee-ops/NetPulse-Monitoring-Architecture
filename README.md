@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over four labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
+NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over five labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
 
 ## Lab Guide
 
@@ -10,8 +10,9 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 2 | [Day 2: Monitoring Summary and Async Probes](#day-2-monitoring-summary-and-async-probes) | Aggregated monitoring data and a non-mutating asynchronous simulation |
 | 3 | [Day 3: SQLite Persistence and Python Runtime](#day-3-sqlite-persistence-and-python-runtime) | Durable storage, request transactions, and a disposable CRUD demonstration |
 | 4 | [Day 4: Structured Logging and Request Tracing](#day-4-structured-logging-and-request-tracing) | Safe JSON events and one validated request ID across the HTTP lifecycle |
+| 5 | [Day 5: Advanced Device Listing and SQLite Seeding](#day-5-advanced-device-listing-and-sqlite-seeding) | Searchable, paginated API results and repeatable demo records |
 
-The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 4 request tracing.
+The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 5 API filtering and SQLite demo seeding.
 
 ## Setup and Run
 
@@ -387,12 +388,85 @@ NetPulse now has searchable, redacted JSON application events and one validated 
 
 ![Day 4 live health response and matching JSON request-completion event sharing one request ID](docs-day4-screenshot.png)
 
+## Day 5: Advanced Device Listing and SQLite Seeding
+
+### Connection to Days 1–4
+
+Day 5 extends the existing `/devices` list operation and adds repeatable demonstration data. It retains the required `device_id` API field, repository contract, request-scoped SQLite transactions, request tracing, and all existing routes and response schemas.
+
+### What Was Learned
+
+- Add validated query parameters without changing a route's response model or path.
+- Apply filters before deterministic sorting and pagination so pages are repeatable.
+- Make a database seed safe to run more than once by checking stable unique fields and never replacing existing rows.
+- Test seed behavior against a temporary SQLite database while leaving the application's persistent database intact.
+
+### What Was Implemented
+
+`GET /devices` continues to return a JSON list and now accepts optional `status`, `device_type`, `search`, `limit`, and `offset` query parameters. Search is case-insensitive across device ID, name, type, and IP address. Results are filtered, sorted by `device_id`, then paginated. With neither pagination parameter, all matches are returned. `limit` must be 1–100 and `offset` must be nonnegative; with an offset and no limit, the default page size is 20. Invalid pagination returns HTTP 422.
+
+The seed script adds the lab's 15 devices using deterministic IDs because the existing API model requires `device_id` at creation. It skips records matching a seed ID, name, or IP address, reports inserted/skipped counts, and does not update or delete existing devices. The current local database had two records before seeding; after the two requested runs it contains 17 devices: 12 online and 5 offline.
+
+The lab also asks to connect an existing React/Vite dashboard. No `frontend/` directory, `package.json`, or Vite configuration is present in this checkout, so no replacement frontend was created. The dashboard portion remains pending until the existing frontend is added to this workspace or its location is provided.
+
+### Important Files
+
+| File | Responsibility |
+| --- | --- |
+| [app/routes/devices.py](app/routes/devices.py) | Query parameter validation and offset-only default page size |
+| [app/services/device_service.py](app/services/device_service.py) | Filtering, case-insensitive search, ID sorting, and pagination |
+| [scripts/seed_devices.py](scripts/seed_devices.py) | Idempotent insertion of the 15 specified demo devices |
+| [tests/test_api.py](tests/test_api.py) | List filtering, ordering, page boundaries, and 422 checks |
+| [tests/test_seed_devices.py](tests/test_seed_devices.py) | Seed idempotency and preservation of existing UUID-style records |
+
+### Step-by-Step Approach
+
+1. Inspect the existing request schema first: `DeviceCreate.device_id` is required and `status` can be supplied on creation.
+2. Keep the existing repository methods and implement list filtering and pagination in the service. Sort matching records by `device_id` before slicing.
+3. Validate `limit` and `offset` with FastAPI query constraints; retain all-results behavior when neither is supplied.
+4. Run the seed script from the repository root. It uses the existing SQLite engine and SQLAlchemy models, and it checks stable IDs, names, and IP addresses before inserting:
+
+```bash
+python scripts/seed_devices.py
+python scripts/seed_devices.py
+```
+
+5. Confirm the first run inserts missing records and the second run inserts zero duplicates. Existing local records are never reset or overwritten.
+6. Run the complete test suite. Seed tests use a temporary SQLite file, not `netpulse.db`.
+7. Resume the React dashboard step only when the existing Vite application is available; preserve its current design and fetch the real `/devices` response.
+
+### Run and Verify
+
+Run the backend tests and seed script from the project root (activate `.venv` first):
+
+```bash
+python -m pytest -q
+python scripts/seed_devices.py
+```
+
+Start the API with `python -m uvicorn app.main:app --reload`, then check these requests in Swagger UI at `/docs`:
+
+| Request | Expected result |
+| --- | --- |
+| `GET /devices` | All devices as a sorted JSON list |
+| `GET /devices?status=offline` | Offline devices only |
+| `GET /devices?device_type=router` | Routers only |
+| `GET /devices?search=Cisco` | Case-insensitive matches including device names |
+| `GET /devices?limit=5&offset=5` | Up to five results after the first five sorted matches |
+| `GET /devices?limit=101` | HTTP 422 |
+
+The dashboard verification, `npm run build`, and React screenshot cannot be completed until the existing frontend is present. No frontend assets, fake API data, or new API endpoints were added.
+
+### Output and Final Result
+
+The backend now supports searchable, filtered, stable paginated device lists and repeatable demo seeding. The persistent database retains its original records alongside the 15 demo entries. The React dashboard remains an explicit follow-up because its existing source files are not in this workspace.
+
 ## API Reference
 
 | Method | Path | Purpose | Successful response |
 | --- | --- | --- | --- |
 | `POST` | `/devices` | Register a validated device | 201, device record |
-| `GET` | `/devices` | List saved devices | 200, device list |
+| `GET` | `/devices` | List devices with optional filters, search, and pagination | 200, sorted device list |
 | `GET` | `/devices/summary` | Aggregate saved devices | 200, counts and unique types |
 | `GET` | `/devices/{device_id}` | Retrieve a device | 200, device record |
 | `PATCH` | `/devices/{device_id}/status` | Update status and create an alert on an online-to-offline transition | 200, updated device |

@@ -4,7 +4,14 @@ import structlog
 
 from app.events import create_offline_alert
 from app.logging_config import safe_device_id
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
+from app.models import (
+    AlertResponse,
+    DeviceCreate,
+    DeviceResponse,
+    DeviceStatus,
+    DeviceSummary,
+    DeviceType,
+)
 from app.repositories.contracts import DeviceRepository
 
 
@@ -37,8 +44,42 @@ class DeviceService:
         )
         return registered
 
-    def list(self) -> list[DeviceResponse]:
-        return self._repository.list_devices()
+    def list(
+        self,
+        *,
+        status: DeviceStatus | None = None,
+        device_type: DeviceType | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[DeviceResponse]:
+        devices = sorted(
+            self._repository.list_devices(), key=lambda device: device.device_id
+        )
+        if status is not None:
+            devices = [device for device in devices if device.status == status]
+        if device_type is not None:
+            devices = [
+                device for device in devices if device.device_type == device_type
+            ]
+        search_term = search.strip().casefold() if search else ""
+        if search_term:
+            devices = [
+                device
+                for device in devices
+                if any(
+                    search_term in value.casefold()
+                    for value in (
+                        device.device_id,
+                        device.name,
+                        device.device_type,
+                        device.ip_address,
+                    )
+                )
+            ]
+        if limit is None:
+            return devices[offset:]
+        return devices[offset : offset + limit]
 
     def list_alerts(self) -> list[AlertResponse]:
         return self._repository.list_alerts()
