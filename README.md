@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over three labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
+NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over four labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
 
 ## Lab Guide
 
@@ -9,8 +9,9 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 1 | [Day 1: Core Device API](#day-1-core-device-api) | Layered API, validation, status changes, and offline alerts |
 | 2 | [Day 2: Monitoring Summary and Async Probes](#day-2-monitoring-summary-and-async-probes) | Aggregated monitoring data and a non-mutating asynchronous simulation |
 | 3 | [Day 3: SQLite Persistence and Python Runtime](#day-3-sqlite-persistence-and-python-runtime) | Durable storage, request transactions, and a disposable CRUD demonstration |
+| 4 | [Day 4: Structured Logging and Request Tracing](#day-4-structured-logging-and-request-tracing) | Safe JSON events and one validated request ID across the HTTP lifecycle |
 
-The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 3 persistence.
+The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, which includes Day 4 request tracing.
 
 ## Setup and Run
 
@@ -43,6 +44,7 @@ The database URL is `sqlite:///./netpulse.db`, relative to the working directory
 | Uvicorn | ASGI server for the application |
 | SQLAlchemy 2 and SQLite | ORM mapping, sessions, transactions, and local persistence |
 | pytest, HTTPX, and FastAPI `TestClient` | Service, repository, and HTTP API verification |
+| structlog | Context-aware structured JSON application events and redaction |
 | Swagger UI and OpenAPI | Interactive requests and the generated API contract |
 | VS Code and Git | Local development and version control |
 | Python standard library | `ipaddress`, `asyncio`, `time`, `datetime`, `typing.Protocol`, `pathlib`, and `tempfile` |
@@ -298,6 +300,92 @@ All layers run in one application process: this is a modular monolith, not a dis
 The current lab delivers persistent devices and alerts, a transaction boundary shared by status updates and alert creation, and a safe standalone CRUD demonstration. The existing final-output screenshot below shows HTTP 200 from `/devices/summary` with two devices: one online, one offline, and the sorted types `router` and `switch`. It shows the summary response, not direct proof of restart persistence or the alert list; verify those with the steps above.
 
 ![Day 3 final output: HTTP 200 summary with two devices, one online, one offline, and router and switch types](docs-day3-screenshot.png)
+
+## Day 4: Structured Logging and Request Tracing
+
+### Connection to Days 1–3
+
+Day 4 adds observability around the existing FastAPI lifecycle without changing its public routes, Pydantic schemas, SQLite persistence, repository contract, or transaction boundary. A request ID is validated or generated at the HTTP boundary, bound to structlog context, and returned in the `X-Request-ID` response header.
+
+### What Was Learned
+
+- Emit machine-readable JSON events with stable `event`, `level`, and ISO-8601 `timestamp` fields.
+- Use context variables to correlate route, service, and request-completion events without passing request IDs through function parameters.
+- Distinguish a `request_id`, which identifies one HTTP request, from a `device_id`, which identifies a saved business entity and can appear across many requests.
+- Log expected domain failures at WARNING and unexpected failures at ERROR while keeping raw exception messages and request bodies out of event fields.
+- Treat field redaction as a last-resort safety net; developers must still avoid logging complete bodies, personal data, nested sensitive structures, credentials, or connection URLs.
+
+### What Was Implemented
+
+Application events are emitted as one JSON object per line. Uvicorn startup and access messages remain under Uvicorn's handlers and may stay plain text. Logging configuration is idempotent and adds a handler only to the `netpulse` logger hierarchy.
+
+The middleware accepts `X-Request-ID` only when it is 1–64 ASCII letters, digits, underscores, or hyphens; an invalid or absent value is replaced with `uuid.uuid4().hex`. It clears context before and after each request, binds the ID during handling, measures elapsed time with `time.perf_counter()`, and logs `request_completed` with method, route template, status code, and `duration_ms`. Query strings and request bodies are not included.
+
+Successful workflow events are `device_registration_requested`, `device_registered`, `device_status_changed`, and `offline_alert_created`. A successful online-to-offline transition logs one alert event; repeating the offline update does not create another alert. Handled 404 and 409 domain errors each produce one WARNING with an error type and a validated/sanitized device ID. Unexpected errors log the exception type and stack-frame metadata, then continue through FastAPI's error handling.
+
+Before JSON rendering, exact case-insensitive fields `password`, `token`, `api_key`, `authorization`, and `secret` are replaced with `***`. This processor does not inspect nested objects or arbitrary message text, so safe logging practices remain mandatory.
+
+Example correlated events for one status update (timestamps and durations vary):
+
+```json
+{"device_id":"RTR-401","status":"offline","event":"device_status_changed","request_id":"lab-trace-401","level":"info","timestamp":"2026-01-01T12:00:00Z"}
+{"device_id":"RTR-401","event":"offline_alert_created","request_id":"lab-trace-401","level":"info","timestamp":"2026-01-01T12:00:00Z"}
+{"method":"PATCH","path":"/devices/{device_id}/status","status_code":200,"duration_ms":8.2,"event":"request_completed","request_id":"lab-trace-401","level":"info","timestamp":"2026-01-01T12:00:00Z"}
+```
+
+### Important Files
+
+| File | Responsibility |
+| --- | --- |
+| [app/logging_config.py](app/logging_config.py) | Idempotent JSON logging, ISO timestamps, safe identifier handling, and sensitive-field redaction |
+| [app/main.py](app/main.py) | Request-ID middleware, request completion, and safe domain/unexpected error handling |
+| [app/routes/devices.py](app/routes/devices.py) | Device registration request event |
+| [app/services/device_service.py](app/services/device_service.py) | Successful registration, status-change, and offline-alert events |
+| [tests/test_api.py](tests/test_api.py) | Request ID, JSON fields, correlation, error logging, redaction, and isolated SQLite checks |
+| [requirements.txt](requirements.txt) | structlog runtime dependency |
+
+### Step-by-Step Approach
+
+1. Add structlog and configure it once with standard logging integration, context-variable merging, log level, ISO timestamp, redaction, and a final JSON renderer.
+2. Keep the application logger under the `netpulse` namespace so its JSON handler does not replace Uvicorn's logging handlers.
+3. Validate or generate one request ID in middleware, bind it to context, and echo it in the response header. Do not generate IDs in the route, service, or repository.
+4. Emit route and service events only at meaningful workflow points; retain the existing service and repository boundaries.
+5. Log handled domain errors once in their existing exception handlers. Log unexpected failures without raw exception text and re-raise them for FastAPI's error handling.
+6. Add temporary-database `TestClient` checks for supplied, generated, and invalid IDs; the existing `create_app(test_engine)` setup ensures these checks never use `netpulse.db`.
+7. Test the final rendered JSON for required fields and masked fake credentials, then verify online-to-offline still creates exactly one persisted alert.
+
+### Run and Verify
+
+1. Install the declared dependencies and run the complete suite from an activated virtual environment:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+2. Start the server from the repository root and open `/docs`:
+
+```bash
+python -m uvicorn app.main:app --reload
+```
+
+3. Use a fresh device ID, such as `RTR-401`, for registration. Submit a PATCH from online to offline with `X-Request-ID: lab-trace-401`; the response must return the same header.
+4. Search the console for `lab-trace-401`. Confirm that `device_status_changed`, `offline_alert_created`, and `request_completed` share the ID. Repeat the PATCH and confirm the alert count does not increase.
+5. Request an unknown device with a safe request ID. Confirm HTTP 404, one `device_not_found` WARNING, and one `request_completed` event with status 404. The test suite also checks that a fake token is masked and an unexpected exception's raw message is absent.
+
+If the shell has `python3` but not `python`, use the same commands with `python3`, or activate the project virtual environment first. Example custom-header commands for Bash and PowerShell are included in the lab walkthrough; Swagger UI may not expose arbitrary request headers.
+
+### Runtime and Architecture Concepts
+
+`request_id` correlates one HTTP request from middleware through route/service events and its completion record. `device_id` names a persistent device and is not a request correlation key. INFO is used for successful business events and completion, WARNING for handled 404/409 domain failures, and ERROR for unexpected exceptions.
+
+NetPulse still uses synchronous SQLAlchemy sessions for regular database operations while running as an ASGI application. The request ID and JSON logging do not make those database calls asynchronous; the existing synchronous-session/ASGI trade-off remains unchanged. This lab does not add OpenTelemetry, cloud monitoring, or new API endpoints.
+
+### Output and Final Result
+
+NetPulse now has searchable, redacted JSON application events and one validated request ID per HTTP lifecycle. The existing API, SQLite data, transaction behavior, summaries, probes, and online-to-offline alert rule remain in place.
+
+![Day 4 live health response and matching JSON request-completion event sharing one request ID](docs-day4-screenshot.png)
 
 ## API Reference
 
