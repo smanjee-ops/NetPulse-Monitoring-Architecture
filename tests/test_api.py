@@ -1,7 +1,13 @@
+import json
+import re
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db.database import create_database_engine
+from app.dependencies import get_device_service
+from app.logging_config import configure_logging
 from app.main import create_app
 
 
@@ -22,6 +28,10 @@ def device() -> dict[str, str]:
         "ip_address": "192.168.10.1",
         "status": "online",
     }
+
+
+def _json_events(output: str) -> list[dict[str, object]]:
+    return [json.loads(line) for line in output.splitlines() if line.startswith("{")]
 
 
 def test_endpoints_and_transition(client: TestClient, device: dict[str, str]) -> None:
@@ -109,3 +119,154 @@ def test_summary_and_probe_do_not_mutate_device_or_alerts(
     assert client.get("/devices/RTR-101").json()["status"] == "offline"
     assert len(client.get("/alerts").json()) == 1
     assert client.get("/devices/missing/probe").status_code == 404
+
+
+def test_request_ids_are_generated_validated_and_logged(
+    client: TestClient, capsys
+) -> None:
+    generated = client.get("/health")
+    generated_id = generated.headers["X-Request-ID"]
+    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", generated_id)
+    generated_events = _json_events(capsys.readouterr().err)
+    completion = next(event for event in generated_events if event["event"] == "request_completed")
+    assert completion["request_id"] == generated_id
+    assert completion["level"] == "info"
+    assert completion["path"] == "/health"
+    assert completion["status_code"] == 200
+    datetime.fromisoformat(str(completion["timestamp"]).replace("Z", "+00:00"))
+
+    supplied_id = "lab-trace-501"
+    supplied = client.get("/health", headers={"X-Request-ID": supplied_id})
+    assert supplied.headers["X-Request-ID"] == supplied_id
+    supplied_events = _json_events(capsys.readouterr().err)
+    assert any(
+        event["event"] == "request_completed"
+        and event["request_id"] == supplied_id
+        for event in supplied_events
+    )
+
+    invalid = client.get("/health", headers={"X-Request-ID": "invalid/request"})
+    invalid_id = invalid.headers["X-Request-ID"]
+    assert invalid_id != "invalid/request"
+    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", invalid_id)
+    invalid_events = _json_events(capsys.readouterr().err)
+    assert any(
+        event["event"] == "request_completed" and event["request_id"] == invalid_id
+        for event in invalid_events
+    )
+
+
+def test_workflow_events_share_request_id_and_alert_is_not_duplicated(
+    client: TestClient, device: dict[str, str], capsys
+) -> None:
+    request_id = "lab-trace-502"
+    registered = client.post(
+        "/devices", json=device, headers={"X-Request-ID": request_id}
+    )
+    assert registered.status_code == 201
+    registration_events = _json_events(capsys.readouterr().err)
+    assert {
+        event["event"]
+        for event in registration_events
+        if event.get("request_id") == request_id
+    } >= {"device_registration_requested", "device_registered", "request_completed"}
+
+    response = client.patch(
+        "/devices/RTR-101/status",
+        json={"status": "offline"},
+        headers={"X-Request-ID": request_id},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == request_id
+    status_events = _json_events(capsys.readouterr().err)
+    correlated = [event for event in status_events if event.get("request_id") == request_id]
+    assert {event["event"] for event in correlated} >= {
+        "device_status_changed",
+        "offline_alert_created",
+        "request_completed",
+    }
+
+    repeated = client.patch(
+        "/devices/RTR-101/status",
+        json={"status": "offline"},
+        headers={"X-Request-ID": request_id},
+    )
+    assert repeated.status_code == 200
+    assert len(client.get("/alerts").json()) == 1
+
+
+def test_domain_error_logs_one_safe_warning_and_completion(
+    client: TestClient, device: dict[str, str], capsys
+) -> None:
+    response = client.get(
+        "/devices/unknown-404", headers={"X-Request-ID": "lab-trace-503"}
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Device unknown-404 not found"}
+    events = _json_events(capsys.readouterr().err)
+    warning_events = [event for event in events if event["level"] == "warning"]
+    assert len(warning_events) == 1
+    assert warning_events[0]["event"] == "device_not_found"
+    assert warning_events[0]["error_type"] == "DeviceNotFoundError"
+    assert warning_events[0]["device_id"] == "unknown-404"
+    completion = next(event for event in events if event["event"] == "request_completed")
+    assert completion["request_id"] == "lab-trace-503"
+    assert completion["status_code"] == 404
+
+    assert client.post("/devices", json=device).status_code == 201
+    capsys.readouterr()
+    duplicate = client.post("/devices", json=device)
+    assert duplicate.status_code == 409
+    conflict_events = _json_events(capsys.readouterr().err)
+    conflict_warnings = [event for event in conflict_events if event["level"] == "warning"]
+    assert len(conflict_warnings) == 1
+    assert conflict_warnings[0]["event"] == "device_already_exists"
+    assert conflict_warnings[0]["device_id"] == device["device_id"]
+
+
+def test_unexpected_error_is_logged_safely_and_response_keeps_request_id(
+    tmp_path, capsys
+) -> None:
+    class BrokenService:
+        def get(self, device_id: str):
+            raise ValueError("SENSITIVE-RAW-EXCEPTION")
+
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'unexpected.db'}")
+    application = create_app(engine)
+    application.dependency_overrides[get_device_service] = lambda: BrokenService()
+    try:
+        with TestClient(application, raise_server_exceptions=False) as test_client:
+            response = test_client.get(
+                "/devices/RTR-TEST", headers={"X-Request-ID": "lab-trace-504"}
+            )
+        assert response.status_code == 500
+        assert response.headers["X-Request-ID"] == "lab-trace-504"
+        events = _json_events(capsys.readouterr().err)
+        failed = next(event for event in events if event["event"] == "request_failed")
+        assert failed["error_type"] == "ValueError"
+        assert "SENSITIVE-RAW-EXCEPTION" not in str(failed)
+        completed = [event for event in events if event["event"] == "request_completed"]
+        assert len(completed) == 1
+        assert completed[0]["status_code"] == 500
+    finally:
+        application.dependency_overrides.clear()
+        engine.dispose()
+
+
+def test_sensitive_log_fields_are_masked_in_json_output(capsys) -> None:
+    configure_logging()
+    import structlog
+
+    structlog.get_logger("netpulse.redaction_test").info(
+        "redaction_demo",
+        token="DEMO-DO-NOT-USE",
+        API_KEY="DEMO-KEY-DO-NOT-USE",
+        device_id="RTR-TEST",
+    )
+    events = _json_events(capsys.readouterr().err)
+    event = next(item for item in events if item["event"] == "redaction_demo")
+    assert event["token"] == "***"
+    assert event["API_KEY"] == "***"
+    assert event["device_id"] == "RTR-TEST"
+    assert "DEMO-DO-NOT-USE" not in str(events)
+    assert "DEMO-KEY-DO-NOT-USE" not in str(events)
