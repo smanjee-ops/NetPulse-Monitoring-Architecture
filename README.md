@@ -385,6 +385,8 @@ NetPulse still uses synchronous SQLAlchemy sessions for regular database operati
 
 NetPulse now has searchable, redacted JSON application events and one validated request ID per HTTP lifecycle. The existing API, SQLite data, transaction behavior, summaries, probes, and online-to-offline alert rule remain in place.
 
+![Day 4 live health response and matching JSON request-completion event sharing one request ID](docs-day4-screenshot.png)
+
 ## API Reference
 
 | Method | Path | Purpose | Successful response |
