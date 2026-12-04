@@ -1,11 +1,13 @@
 import json
 import re
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db.database import create_database_engine
+from app.auth import get_current_user
 from app.dependencies import get_device_service
 from app.logging_config import configure_logging
 from app.main import create_app
@@ -14,7 +16,9 @@ from app.main import create_app
 @pytest.fixture
 def client(tmp_path) -> TestClient:
     engine = create_database_engine(f"sqlite:///{tmp_path / 'api.db'}")
-    with TestClient(create_app(engine)) as test_client:
+    app = create_app(engine)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
+    with TestClient(app) as test_client:
         yield test_client
     engine.dispose()
 
@@ -68,7 +72,7 @@ def test_invalid_device_returns_422(
 
 def test_openapi_contract_and_fresh_application(client: TestClient, tmp_path) -> None:
     schema = client.get("/openapi.json").json()
-    assert sum(len(operations) for operations in schema["paths"].values()) == 9
+    assert sum(len(operations) for operations in schema["paths"].values()) == 11
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}/status"]["patch"]["responses"]
@@ -76,7 +80,9 @@ def test_openapi_contract_and_fresh_application(client: TestClient, tmp_path) ->
     assert "/devices/{device_id}/probe" in schema["paths"]
     assert client.get("/docs").status_code == 200
     engine = create_database_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
-    with TestClient(create_app(engine)) as fresh_client:
+    fresh_app = create_app(engine)
+    fresh_app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
+    with TestClient(fresh_app) as fresh_client:
         assert fresh_client.get("/alerts").json() == []
     engine.dispose()
 
@@ -285,6 +291,7 @@ def test_unexpected_error_is_logged_safely_and_response_keeps_request_id(
     engine = create_database_engine(f"sqlite:///{tmp_path / 'unexpected.db'}")
     application = create_app(engine)
     application.dependency_overrides[get_device_service] = lambda: BrokenService()
+    application.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
     try:
         with TestClient(application, raise_server_exceptions=False) as test_client:
             response = test_client.get(

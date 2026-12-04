@@ -6,13 +6,17 @@ import uuid
 
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.responses import PlainTextResponse
 
 from app.db.database import create_session_factory, engine
 from app.db.models import Base
+from app.config import CORS_ORIGINS
 from app.logging_config import configure_logging, safe_device_id
 from app.routes.analytics import router as analytics_router
+from app.routes.auth import router as auth_router
 from app.routes.devices import router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
@@ -33,6 +37,17 @@ def create_app(database_engine=None) -> FastAPI:
 
     application = FastAPI(title="NetPulse", version="1.0.0", lifespan=lifespan)
     application.state.session_factory = session_factory
+    application.add_middleware(
+        CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+            for error in exc.errors()
+        ]})
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -47,6 +62,9 @@ def create_app(database_engine=None) -> FastAPI:
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Request-ID"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
             return response
         except Exception as exc:
             logger.error(
@@ -102,11 +120,12 @@ def create_app(database_engine=None) -> FastAPI:
         return PlainTextResponse(
             "Internal Server Error",
             status_code=500,
-            headers={"X-Request-ID": request.state.request_id},
+            headers={"X-Request-ID": request.state.request_id, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin"},
         )
 
     application.include_router(router)
     application.include_router(analytics_router)
+    application.include_router(auth_router)
     return application
 
 

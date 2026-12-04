@@ -1,6 +1,34 @@
 export type DeviceStatus = 'online' | 'offline'
 export type DeviceType = 'router' | 'switch' | 'server'
 
+export interface User { username: string; role: 'admin' | 'viewer'; is_active: boolean }
+
+let token: string | null = null
+let onUnauthorized: (() => void) | null = null
+
+export function setSession(value: string | null, onExpired: (() => void) | null = null) {
+  token = value
+  onUnauthorized = onExpired
+}
+
+async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const requestToken = token
+  const headers = new Headers(init.headers)
+  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`)
+  const response = await fetch(path, { ...init, headers })
+  if (response.status === 401 && requestToken && token === requestToken) onUnauthorized?.()
+  return response
+}
+
+export async function login(username: string, password: string): Promise<{ token: string; user: User }> {
+  const response = await fetch('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })
+  if (!response.ok) throw await requestError(response)
+  const result = await response.json() as { access_token: string }
+  const profile = await fetch('/auth/me', { headers: { Authorization: `Bearer ${result.access_token}` } })
+  if (!profile.ok) throw await requestError(profile)
+  return { token: result.access_token, user: await profile.json() as User }
+}
+
 export interface Device {
   device_id: string
   name: string
@@ -36,7 +64,7 @@ export interface DeviceAnalytics {
 }
 
 export async function fetchDeviceAnalytics(signal?: AbortSignal): Promise<DeviceAnalytics> {
-  const response = await fetch('/analytics/devices', { signal })
+  const response = await apiFetch('/analytics/devices', { signal })
   if (!response.ok) throw await requestError(response)
   return response.json() as Promise<DeviceAnalytics>
 }
@@ -79,7 +107,7 @@ export async function fetchDevices(
   if (filters.status) query.set('status', filters.status)
   if (filters.device_type) query.set('device_type', filters.device_type)
   const queryString = query.size > 0 ? `?${query.toString()}` : ''
-  const response = await fetch(`/devices${queryString}`, { signal })
+  const response = await apiFetch(`/devices${queryString}`, { signal })
   if (!response.ok) {
     throw await requestError(response)
   }
@@ -92,16 +120,24 @@ export async function fetchDevices(
 }
 
 export async function fetchDeviceSummary(signal?: AbortSignal): Promise<DeviceSummary> {
-  const response = await fetch('/devices/summary', { signal })
+  const response = await apiFetch('/devices/summary', { signal })
   if (!response.ok) throw await requestError(response)
   return response.json() as Promise<DeviceSummary>
 }
 
 export async function registerDevice(device: DeviceDraft): Promise<Device> {
-  const response = await fetch('/devices', {
+  const response = await apiFetch('/devices', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(device),
+  })
+  if (!response.ok) throw await requestError(response)
+  return response.json() as Promise<Device>
+}
+
+export async function updateDeviceStatus(deviceId: string, status: DeviceStatus): Promise<Device> {
+  const response = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/status`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
   })
   if (!response.ok) throw await requestError(response)
   return response.json() as Promise<Device>

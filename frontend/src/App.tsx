@@ -7,6 +7,7 @@ import {
   CircleDashed,
   Clock3,
   Network,
+  LogOut,
   Plus,
   RotateCcw,
   RefreshCw,
@@ -23,12 +24,15 @@ import {
   fetchDeviceSummary,
   fetchDevices,
   registerDevice,
+  updateDeviceStatus,
   type Device,
   type DeviceAnalytics,
   type DeviceDraft,
   type DeviceStatus,
   type DeviceType,
 } from './api'
+import { useAuth } from './AuthContext'
+import { LoginPage } from './LoginPage'
 import './netpulse.css'
 
 function DeviceTypeIcon({ type }: { type: Device['device_type'] }) {
@@ -44,7 +48,8 @@ const emptyDraft: DeviceDraft = {
   status: 'online',
 }
 
-function App() {
+function Dashboard() {
+  const { user, signOut } = useAuth()
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof fetchDeviceSummary>> | null>(null)
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -164,6 +169,15 @@ function App() {
     setTypeFilter('all')
   }
 
+  async function changeStatus(device: Device, status: DeviceStatus) {
+    try {
+      await updateDeviceStatus(device.device_id, status)
+      setRefreshVersion((version) => version + 1)
+    } catch (failure) {
+      setError(failure instanceof ApiError && failure.status === 403 ? 'You do not have permission to change device status.' : 'Could not update device status.')
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar" aria-label="Main navigation">
@@ -180,7 +194,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="api-status">
             <span className={`api-status-dot ${error ? 'api-status-dot-error' : isLoading ? 'api-status-dot-pending' : ''}`} />
-            <span><strong>{error ? 'API unavailable' : isLoading ? 'Connecting to API' : 'API connected'}</strong><small>127.0.0.1:8000</small></span>
+            <span><strong>{error ? 'API unavailable' : isLoading ? 'Connecting to API' : 'API connected'}</strong><small>Local proxy</small></span>
           </div>
           <div className="sidebar-version">NETPULSE MONITORING</div>
         </div>
@@ -191,6 +205,8 @@ function App() {
           <div className="breadcrumbs"><span>Network</span><span className="breadcrumb-slash">/</span><strong>Overview</strong></div>
           <div className="topbar-right">
             <span className="environment"><span />LOCAL ENVIRONMENT</span>
+            <span className="account-name">{user?.username} <strong>{user?.role}</strong></span>
+            <button type="button" className="icon-button" onClick={signOut} aria-label="Log out" title="Log out"><LogOut size={16} /></button>
           </div>
         </header>
 
@@ -202,9 +218,9 @@ function App() {
               <p className="page-description">A live view of registered network equipment.</p>
             </div>
             <div className="heading-actions">
-              <button className="add-device-button" type="button" onClick={() => { setFormError(null); setIsAddOpen(true) }}>
+              {user?.role === 'admin' && <button className="add-device-button" type="button" onClick={() => { setFormError(null); setIsAddOpen(true) }}>
                 <Plus size={16} /><span>Add Device</span>
-              </button>
+              </button>}
               <button
                 className="refresh-button"
                 type="button"
@@ -346,7 +362,7 @@ function App() {
                         <td><span className="device-name">{device.name}</span></td>
                         <td><span className="device-type"><DeviceTypeIcon type={device.device_type} />{device.device_type}</span></td>
                         <td><span className="device-ip">{device.ip_address}</span></td>
-                        <td><span className={`status-pill status-pill-${device.status}`}>{device.status === 'online' ? <CircleCheck size={13} /> : <CircleDashed size={13} />}{device.status}</span></td>
+                        <td>{user?.role === 'admin' ? <select aria-label={`Status for ${device.device_id}`} value={device.status} onChange={(event) => void changeStatus(device, event.target.value as DeviceStatus)}><option value="online">Online</option><option value="offline">Offline</option></select> : <span className={`status-pill status-pill-${device.status}`}>{device.status === 'online' ? <CircleCheck size={13} /> : <CircleDashed size={13} />}{device.status}</span>}</td>
                         <td><ArrowUpRight className="row-arrow" size={15} aria-hidden="true" /></td>
                       </tr>
                     ))}
@@ -414,6 +430,11 @@ function App() {
       </main>
     </div>
   )
+}
+
+function App() {
+  const { user } = useAuth()
+  return user ? <Dashboard /> : <LoginPage />
 }
 
 export default App

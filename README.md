@@ -1,6 +1,6 @@
 # NetPulse
 
-NetPulse is a Python/FastAPI network-monitoring architecture exercise developed over seven labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries and SQL analytics. The current application persists devices and alerts in SQLite. Its probe is a deterministic simulation, not a real network check.
+NetPulse is a Python/FastAPI network-monitoring architecture exercise developed through incremental labs. It registers devices, tracks their saved status, records offline-transition alerts, and reports monitoring summaries and SQL analytics. The current application persists devices, alerts, and users in SQLite. Its probe is a deterministic simulation, not a real network check.
 
 ## Lab Guide
 
@@ -14,8 +14,9 @@ NetPulse is a Python/FastAPI network-monitoring architecture exercise developed 
 | 6 | [Day 6: React Device Registration and Filters](#day-6-react-device-registration-and-filters) | Dashboard registration plus API-backed search and filters |
 | 7 | [Day 7: Advanced SQLite Analytics](#day-7-advanced-sqlite-analytics) | SQL aggregation, alert demonstrations, and dashboard analytics |
 | 8 | [Hands-on 8: Django Fundamentals and Admin](Hands-on-8/README.md) | Independent Django ORM, Admin, and template-based dashboard |
+| 9 | [Day 9: Authentication and Secure Coding](#day-9-authentication-and-secure-coding) | JWT login, role-based permissions, and secure local demo accounts |
 
-The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Separate original lab text files are not included in this repository; these steps document the available implementation rather than claiming to reproduce an unavailable handout. All run instructions target the current cumulative version, including Day 7 analytics.
+The sections below expand the existing day-by-day notes and match the checked-in implementation, examples, tests, and screenshots. Earlier API walkthroughs now require an admin token for writes and a valid token for reads; see Day 9.
 
 ## Setup and Run
 
@@ -25,16 +26,16 @@ Use a Python environment that supports the dependencies in [requirements.txt](re
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8001
 ```
 
 Select the `.venv` interpreter in VS Code. In another terminal, activate the same environment before running examples or tests. Stop the server with `Ctrl+C`.
 
 | Address | Purpose |
 | --- | --- |
-| http://127.0.0.1:8000/docs | Interactive Swagger UI |
-| http://127.0.0.1:8000/openapi.json | Generated OpenAPI contract |
-| http://127.0.0.1:8000/health | Health response: `{"status":"ok"}` |
+| http://127.0.0.1:8001/docs | Interactive Swagger UI |
+| http://127.0.0.1:8001/openapi.json | Generated OpenAPI contract |
+| http://127.0.0.1:8001/health | Health response: `{"status":"ok"}` |
 
 The database URL is `sqlite:///./netpulse.db`, relative to the working directory. Running from the repository root keeps the application database there. **Restarting the server does not clear devices or alerts.** Use unused device IDs when repeating the walkthrough; isolated tests and the CRUD example do not require deleting the application database.
 
@@ -421,7 +422,7 @@ The React/Vite dashboard fetches the real `/devices` response through the Vite d
 | [scripts/seed_devices.py](scripts/seed_devices.py) | Idempotent insertion of the 15 specified demo devices |
 | [frontend/src/App.tsx](frontend/src/App.tsx) | API-backed summary cards, device inventory table, and user-visible loading/error/empty states |
 | [frontend/src/api.ts](frontend/src/api.ts) | Typed device contract and `/devices` fetch helper |
-| [frontend/vite.config.ts](frontend/vite.config.ts) | Development proxy from `/devices` to FastAPI on port 8000 |
+| [frontend/vite.config.ts](frontend/vite.config.ts) | Development proxy from `/devices` to FastAPI on port 8001 |
 | [tests/test_api.py](tests/test_api.py) | List filtering, ordering, page boundaries, and 422 checks |
 | [tests/test_seed_devices.py](tests/test_seed_devices.py) | Seed idempotency and preservation of existing UUID-style records |
 
@@ -460,9 +461,9 @@ npm run build
 npm run dev
 ```
 
-Keep FastAPI running at `http://127.0.0.1:8000` and open the Vite URL printed in the terminal (normally `http://localhost:5173`). The Vite proxy forwards `/devices` to the backend; the browser does not need a separate API origin or CORS configuration.
+Keep FastAPI running at `http://127.0.0.1:8001` and open the Vite URL printed in the terminal (normally `http://localhost:5173`). The Vite proxy forwards API requests to the backend. Sign in as an admin before registering devices; see Day 9.
 
-Start the API with `python -m uvicorn app.main:app --reload`, then check these requests in Swagger UI at `/docs`:
+Start the API with `python -m uvicorn app.main:app --reload --port 8001`, then check these requests in Swagger UI at `/docs` with a valid token:
 
 | Request | Expected result |
 | --- | --- |
@@ -507,7 +508,7 @@ The inventory controls send `search`, `status`, and `device_type` together to th
 | [frontend/src/App.tsx](frontend/src/App.tsx) | Add Device form, client validation, inventory controls, feedback, and summary/table rendering |
 | [frontend/src/api.ts](frontend/src/api.ts) | Typed POST, GET filter query, summary calls, and error parsing |
 | [frontend/src/netpulse.css](frontend/src/netpulse.css) | Responsive form, modal, filters, and dashboard styling |
-| [frontend/vite.config.ts](frontend/vite.config.ts) | Same-origin development proxy to FastAPI on port 8000 |
+| [frontend/vite.config.ts](frontend/vite.config.ts) | Same-origin development proxy to FastAPI on port 8001 |
 | [app/models.py](app/models.py) | Existing authoritative request schema and field validation |
 | [tests/test_api.py](tests/test_api.py) | Registration, validation, duplicates, combined filters, and empty result coverage |
 
@@ -629,6 +630,68 @@ Hands-on 8 rebuilds the NetPulse scenario as an independent Django application w
 
 ![Hands-on 8 Django dashboard showing device totals and inventory](Hands-on-8/dashboard-output.png)
 
+## Day 9: Authentication and Secure Coding
+
+### What Was Learned
+
+- Argon2 hashes passwords for verification; it is not reversible encryption. JWT signing verifies token integrity and expiration, but does not encrypt token contents.
+- Authentication identifies an active user; authorization checks the user's current database role for every request. React hides write controls for viewers, but FastAPI enforces access.
+- Tokens and profiles live only in browser memory. Logout or a browser refresh clears the session and requires login again.
+
+### What Was Implemented
+
+The `users` table is added by `create_all()` without replacing existing devices or alerts. Login issues an HS256 token valid for 30 minutes. Reads require either role; device registration and status updates require admin. Missing, invalid, expired, inactive, or deleted-user credentials return 401 with `WWW-Authenticate: Bearer`; a viewer write returns 403. Health, login, and documentation remain public. The probe only simulates reachability and does not change records.
+
+| Operation | Admin | Viewer | No valid token |
+| --- | --- | --- | --- |
+| Devices, alerts, analytics, profile and probe reads | Allowed | Allowed | 401 |
+| Register device / update status | Allowed | 403 | 401 |
+
+### Important Files
+
+| File | Responsibility |
+| --- | --- |
+| [app/db/models.py](app/db/models.py) and [app/schemas.py](app/schemas.py) | User storage and safe authentication schemas |
+| [app/security.py](app/security.py), [app/auth.py](app/auth.py) and [app/config.py](app/config.py) | Argon2, JWT verification, role checks and configuration |
+| [app/routes/auth.py](app/routes/auth.py) | Login and current-user endpoints |
+| [scripts/seed_users.py](scripts/seed_users.py) | Idempotent local admin and viewer setup |
+| [frontend/src/AuthContext.tsx](frontend/src/AuthContext.tsx) and [frontend/src/LoginPage.tsx](frontend/src/LoginPage.tsx) | In-memory session and login screen |
+| [tests/test_auth.py](tests/test_auth.py) | Isolated authentication, permission, header, CORS and seed checks |
+| [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) | Baseline findings, controls and limitations |
+
+### Run and Verify
+
+1. Back up `netpulse.db` before schema changes. The existing local backup predates Hands-on 9; never overwrite newer learner data with it without first preserving that data.
+2. Copy `.env.example` to `.env`, then set distinct `DEMO_ADMIN_PASSWORD` and `DEMO_VIEWER_PASSWORD` locally in that ignored file. Use at least 12 characters each. Do not paste passwords into chat, screenshots, Git, or shell history. Leave `JWT_SECRET_KEY` empty for a generated local secret in ignored `.jwt-secret`, or provide a random secret of at least 32 bytes. Keep the same signing secret across restarts and processes.
+3. From the project root, activate the virtual environment and run:
+
+```bash
+python -m pip install -r requirements.txt
+python -m scripts.seed_users
+python -m scripts.seed_users
+python -m pytest -q
+git diff --check
+npm --prefix frontend run build
+```
+
+The first seed creates missing `admin` and `viewer` users. The second skips both without changing existing passwords or roles. Existing accounts are not reset. Start the API with `python -m uvicorn app.main:app --reload --port 8001` and the frontend with `npm --prefix frontend run dev`. Open http://127.0.0.1:5173/ and log in using your locally configured credentials.
+
+4. Verify admin controls and viewer read-only access, logout and refresh. To test writes without changing learner records, use the isolated pytest databases. Swagger's **Authorize** button accepts the access token obtained from `POST /auth/login`; do not capture or share it.
+
+### Output and Result
+
+The starting local database had 18 devices and 5 alerts. After creating the user table it retained 18 devices, 5 alerts and 0 users; integrity check returned `ok`. The backend suite passed 38 tests with one Starlette/httpx deprecation warning, and the frontend build passed. Anonymous device access and invalid login returned 401 on the live API. Seeding and live-account checks remain pending until local passwords are configured.
+
+Browser checks used a separate disposable database and synthetic accounts: both roles signed in, admin write controls were present, viewer write controls were absent, logout and refresh returned to login, and the mobile dashboard had no page-width overflow. The screenshots below show only disposable records and no credentials. The dev proxy defaults to port 8001; set `NETPULSE_API_TARGET` when starting Vite to use a different local test API.
+
+![Day 9 NetPulse login screen](docs-day9-login.png)
+
+![Day 9 admin dashboard with disposable test data](docs-day9-admin.png)
+
+![Day 9 viewer dashboard with disposable test data](docs-day9-viewer.png)
+
+This is a local HTTP learning application, not a production authentication system: HTTPS, managed deployment secrets, MFA, refresh tokens, token revocation, password reset and production rate limiting are not implemented. See the security assessment for the complete scope.
+
 ## API Reference
 
 | Method | Path | Purpose | Successful response |
@@ -642,8 +705,10 @@ Hands-on 8 rebuilds the NetPulse scenario as an independent Django application w
 | `GET` | `/alerts` | List saved offline alerts | 200, alert list |
 | `GET` | `/analytics/devices` | Aggregate device and alert analytics | 200, analytics object |
 | `GET` | `/health` | Check application health | 200, `{"status":"ok"}` |
+| `POST` | `/auth/login` | Exchange credentials for an access token | 200, bearer token |
+| `GET` | `/auth/me` | Retrieve the authenticated profile | 200, username and role |
 
-There are nine HTTP operations. FastAPI generates `/openapi.json` from the routes and Pydantic models, and Swagger UI at `/docs` uses that contract. There is no public delete endpoint; deletion appears only in the standalone CRUD example and demo-alert cleanup script.
+There are eleven HTTP operations. Except for health and login, operations require a valid bearer token; writes additionally require admin. FastAPI generates `/openapi.json` from the routes and Pydantic models, and Swagger UI at `/docs` uses that contract. There is no public delete endpoint; deletion appears only in the standalone CRUD example and demo-alert cleanup script.
 
 ![Full NetPulse Swagger UI showing API endpoints and schemas](docs-screenshot.png)
 
@@ -652,7 +717,7 @@ There are nine HTTP operations. FastAPI generates `/openapi.json` from the route
 ```text
 React + Vite dashboard
           |
-GET /devices through Vite proxy
+Bearer-authenticated requests through Vite proxy
           |
 HTTP request / Swagger UI
           |

@@ -22,11 +22,19 @@ class DeviceCreate(BaseModel):
         }
     )
 
-    device_id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
+    device_id: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=200)
     device_type: DeviceType
     ip_address: str
     status: DeviceStatus = "online"
+
+    @field_validator("device_id", "name")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
 
     @field_validator("ip_address")
     @classmethod

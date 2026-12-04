@@ -1,15 +1,18 @@
 from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 from app.db.database import create_database_engine
 from app.db.models import AlertRow
+from app.auth import get_current_user
 from app.main import create_app
 
 
 def test_analytics_empty_and_populated(tmp_path):
     engine = create_database_engine(f"sqlite:///{tmp_path / 'analytics.db'}")
     app = create_app(engine)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
     with TestClient(app) as client:
         empty = client.get("/analytics/devices")
         assert empty.status_code == 200
@@ -39,6 +42,7 @@ def test_analytics_empty_and_populated(tmp_path):
 def test_latest_alert_tie_and_orphan_counts(tmp_path):
     engine = create_database_engine(f"sqlite:///{tmp_path / 'ties.db'}")
     app = create_app(engine)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
     with TestClient(app) as client:
         client.post("/devices", json={"device_id": "R1", "name": "Router", "device_type": "router", "ip_address": "10.0.0.1", "status": "online"})
         with app.state.session_factory() as session:
